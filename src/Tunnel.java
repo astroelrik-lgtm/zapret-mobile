@@ -13,7 +13,7 @@ public class Tunnel extends VpnService {
  static volatile boolean active;
  static volatile String status="Отключено";
  ParcelFileDescriptor tun;
- ByeDpiProxy proxy;
+ DnsProxy proxy;
  int fd=-1;
  Thread worker;
  boolean started;
@@ -34,15 +34,20 @@ public class Tunnel extends VpnService {
    SharedPreferences prefs=getSharedPreferences("prefs",0);
    Builder b=new Builder().setSession("Zapret Mobile").setConfigureIntent(open).setMtu(1500)
     .addAddress("10.10.10.10",32).addRoute("0.0.0.0",0).addDnsServer("1.1.1.1");
-   if(Build.VERSION.SDK_INT>=29)b.setMetered(false);
+   // Excluding our own UID keeps the proxy's outbound sockets out of the TUN.
+   boolean all=Apps.all(prefs);
    int count=0;
-   for(String idName:Apps.selected(prefs)){
-    if(getPackageName().equals(idName))continue;
-    try{b.addAllowedApplication(idName);count++;}
-    catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+   if(all){
+    b.addDisallowedApplication(getPackageName());
+   }else{
+    for(String idName:Apps.selected(prefs)){
+     if(getPackageName().equals(idName))continue;
+     try{b.addAllowedApplication(idName);count++;}
+     catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+    }
+    if(count==0)throw new IOException("Выберите установленное приложение");
    }
-   if(count==0)throw new IOException("Выберите установленное приложение");
-   int mode=Profiles.valid(prefs.getInt("mode",0));
+   int mode=all?0:Profiles.valid(prefs.getInt("mode",0));
    int port=20000+new java.security.SecureRandom().nextInt(30000);
    File hosts=new File(getFilesDir(),"hosts.txt");
    if(mode==3)try(InputStream in=getAssets().open("hosts.txt")){
@@ -55,12 +60,13 @@ public class Tunnel extends VpnService {
    Files.write(cfg.toPath(),data.getBytes("UTF-8"));
    tun=b.establish();
    if(tun==null)throw new IOException("Разрешите VPN и повторите");
-   proxy=new ByeDpiProxy();
+   proxy=new DnsProxy();
    fd=proxy.jniCreateSocketWithCommandLine(args,password.getBytes("US-ASCII"));
    if(fd<0)throw new IOException("Ошибка локального прокси");
    final int socket=fd;
+   final DnsProxy session=proxy;
    final Thread thread=new Thread(()->{
-    proxy.jniStartProxy(socket);
+    session.jniStartProxy(socket);
     Thread finished=Thread.currentThread();
     new Handler(Looper.getMainLooper()).post(()->{
      if(worker==finished){fd=-1;disconnect("Прокси остановлен");}
@@ -70,7 +76,7 @@ public class Tunnel extends VpnService {
    worker.start();
    TProxyService.TProxyStartService(cfg.getAbsolutePath(),tun.getFd());
    started=true;
-   status="VPN включён • приложений "+count;
+   status=all?"VPN включён • все приложения":"VPN включён • приложений "+count;
    active=true;
   }catch(Exception|LinkageError e){
    disconnect(e instanceof IOException?e.getMessage():"Не удалось запустить VPN");
@@ -98,10 +104,12 @@ public class Tunnel extends VpnService {
   if(tun!=null)try{tun.close();}catch(IOException ignored){}
   tun=null;
   int old=fd;fd=-1;
+  if(proxy!=null)proxy.close();
   if(old>=0 && previous!=null){
    proxy.jniStopProxy(old);
    try{previous.join(750);}catch(InterruptedException e){Thread.currentThread().interrupt();}
   }
+  proxy=null;
   if(active)status="Отключено";
   active=false;
   stopForeground(STOP_FOREGROUND_REMOVE);

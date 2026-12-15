@@ -339,6 +339,7 @@ bool neq_tls_sid(char *req, size_t qn, char *resp, size_t sn)
         return 0;
     }
     uint8_t sid_len = req[43];
+    if (sid_len > 32 || 44u + sid_len > qn || 44u + sid_len > sn) return 0;
     size_t skip = 44 + sid_len + 3;
     
     if (!find_tls_ext_offset(0x2b, resp, sn, skip)) {

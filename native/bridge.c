@@ -15,6 +15,22 @@ static char **args;
 static int count;
 unsigned char session_key[32];
 
+// These JNI references stay on the one Java thread running event_loop.
+static JNIEnv *loop_env;
+static jobject loop_proxy;
+static jmethodID dns_method;
+void vpn_dns(int fd, const char *packet, int length) {
+    if (!dns_method || length < 22 || length > 4106) return;
+    JNIEnv *env = loop_env;
+    jbyteArray bytes = (*env)->NewByteArray(env, length);
+    if (bytes) {
+        (*env)->SetByteArrayRegion(env, bytes, 0, length, (const jbyte *)packet);
+        (*env)->CallVoidMethod(env, loop_proxy, dns_method, (jint)fd, bytes);
+        (*env)->DeleteLocalRef(env, bytes);
+    }
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+}
+
 static void cleanup(void) {
     if (control >= 0) close(control);
     control = -1;
@@ -64,8 +80,15 @@ done:
     return fd;
 }
 JNIEXPORT jint JNICALL JNI(jniStartProxy)(JNIEnv *env, jobject self, jint fd) {
+    loop_env = env;
+    loop_proxy = self;
+    jclass cls = (*env)->GetObjectClass(env, self);
+    dns_method = (*env)->GetMethodID(env, cls, "onDns", "(I[B)V");
     NOT_EXIT = 1;
     int rc = event_loop(fd);
+    dns_method = NULL;
+    loop_proxy = NULL;
+    loop_env = NULL;
     pthread_mutex_lock(&lock);
     cleanup();
     pthread_mutex_unlock(&lock);

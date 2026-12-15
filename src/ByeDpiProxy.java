@@ -4,4 +4,5 @@ public class ByeDpiProxy {
  public native int jniCreateSocketWithCommandLine(String[] args, byte[] secret);
  public native int jniStartProxy(int fd);
  public native int jniStopProxy(int fd);
+ protected void onDns(int fd, byte[] packet) {}
 }

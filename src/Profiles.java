@@ -7,6 +7,10 @@ final class Profiles {
     private static final String VIDEO = "-H :googlevideo.com -d 13+s -s 16+s -d 21+s -s 24+s -d 30+s -s 33+s -A n ";
     private static final String TCP = "-d 2+s -s 5+s";
     private static final String BASE = UDP + VIDEO;
+    // Voice traffic, other UDP, the video CDN, then general TLS. Retry only
+    // the handshake on TLS errors/resets. Never replay arbitrary application data.
+    private static final String AUTO = "-K u -V 50000-65535 -a 4 -t 5 -A n -K u -A n "
+        + VIDEO + "-K t " + TCP + " -A t,s -d 1+s -d 4+s -s 8+s -A n -V 443 -s 1 -A n";
     final String name, description, flags;
     private Profiles(String name, String description, String flags) {
         this.name = name;
@@ -14,7 +18,7 @@ final class Profiles {
         this.flags = flags;
     }
     static final Profiles[] ALL = {
-        new Profiles("Авто", "Настройки версии 0.4 для YouTube и голоса Discord. Правила зависят от адреса и протокола.", BASE + TCP),
+        new Profiles("Авто", "Учитывает адрес и протокол. При некоторых ошибках TLS пробует другой способ подключения.", AUTO),
         new Profiles("Резервный", "Другие точки разделения TCP, без обработки UDP.", "-H :googlevideo.com -d 13+s -s 16+s -d 30+s -s 33+s -A n -d 1+s -d 4+s -s 8+s"),
         new Profiles("Разделение TCP", "Две точки разделения для всех адресов. UDP без изменений.", TCP),
         new Profiles("Домены из архива", "Правило TCP только для 40 доменов Discord и YouTube.", "-H @hosts -d 1 -A n"),

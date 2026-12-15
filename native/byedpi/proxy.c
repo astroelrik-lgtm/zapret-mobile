@@ -250,7 +250,7 @@ int s5_get_addr(char *buffer, size_t n,
     size_t o = (r->atp == S_ATP_I4 ? S_SIZE_I4 : 
             (r->atp == S_ATP_ID ? r->id.len + S_SIZE_ID : 
             (r->atp == S_ATP_I6 ? S_SIZE_I6 : 0)));
-    if (n < o)  {
+    if (!o || n < o)  {
         LOG(LOG_E, "ss: bad request\n");
         return -S_ER_GEN;
     }
@@ -482,7 +482,7 @@ int udp_associate(struct poolhd *pool,
         return -1;
     }
     struct eval *client = add_event(pool, EV_UDP_TUNNEL, cfd, POLLIN);
-    if (!pair) {
+    if (!client) {
         del_event(pool, pair);
         close(cfd);
         return -1;
@@ -686,7 +686,7 @@ int on_udp_tunnel(struct eval *val, char *buffer, size_t bfsize)
                 }
                 val->in6 = addr.in6;
             }
-            if (*(data + 2) != 0) { // frag
+            if (n < 4 || data[2] != 0) { // frag
                 continue;
             }
             int offs = s5_get_addr(data, n, &addr, SOCK_DGRAM);
@@ -694,6 +694,17 @@ int on_udp_tunnel(struct eval *val, char *buffer, size_t bfsize)
                 LOG(LOG_E, "udp parse error\n");
                 return -1;
             }
+#ifdef ANDROID_APP
+            // The VPN advertises Cloudflare. Keep the SOCKS header for the
+            // reply on this already connected client socket.
+            if (offs == 10 && addr.sa.sa_family == AF_INET &&
+                    addr.in.sin_addr.s_addr == htonl(0x01010101) &&
+                    addr.in.sin_port == htons(53)) {
+                extern void vpn_dns(int fd, const char *packet, int length);
+                vpn_dns(val->fd, data, (int)n);
+                continue;
+            }
+#endif
             if (!val->pair->in6.sin6_port) {
                 if (params.baddr.sin6_family == AF_INET6) {
                     map_fix(&addr, 6);

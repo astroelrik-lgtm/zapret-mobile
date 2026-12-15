@@ -127,6 +127,15 @@ int socket_mod(int fd, struct sockaddr *dst)
 int reconnect(struct poolhd *pool, struct eval *val, int m)
 {
     struct eval *client = val->pair;
+    // Only retry a single, complete TLS ClientHello, never early data or
+    // the beginning of a second record received in the same read.
+    const unsigned char *p = (const unsigned char *)client->buff.data;
+    size_t n = client->buff.size;
+    if (n < 9 || !is_tls_chello(client->buff.data, n) ||
+            n != 5u + (p[3] << 8) + p[4] ||
+            n != 9u + (p[6] << 16) + (p[7] << 8) + p[8]) {
+        return -1;
+    }
     
     if (create_conn(pool, client, 
             (struct sockaddr_ina *)&val->in6, EV_DESYNC)) {
