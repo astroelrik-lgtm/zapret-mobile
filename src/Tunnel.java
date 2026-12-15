@@ -9,6 +9,7 @@ import java.util.*;
 import io.github.dovecoteescapee.byedpi.core.*;
 
 public class Tunnel extends VpnService {
+ static final String STOP="local.zapret.mobile.STOP";
  static volatile boolean active;
  static volatile String status="Отключено";
  ParcelFileDescriptor tun;
@@ -17,12 +18,18 @@ public class Tunnel extends VpnService {
  Thread worker;
  boolean started;
  public int onStartCommand(Intent intent,int flags,int id){
+  if(intent!=null && STOP.equals(intent.getAction())){
+   disconnect("Отключено");
+   return START_NOT_STICKY;
+  }
   if(active || worker!=null)return START_NOT_STICKY;
   try {
    NotificationManager nm=getSystemService(NotificationManager.class);
    nm.createNotificationChannel(new NotificationChannel("vpn","Подключение",NotificationManager.IMPORTANCE_LOW));
    PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE);
+   PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,Tunnel.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE);
    startForeground(1,new Notification.Builder(this,"vpn").setSmallIcon(android.R.drawable.stat_sys_upload_done)
+     .addAction(new Notification.Action.Builder(null,"Отключить",stop).build())
      .setContentTitle("Zapret Mobile").setContentText("Локальный VPN • нажмите для управления").setContentIntent(open).setOngoing(true).build());
    SharedPreferences prefs=getSharedPreferences("prefs",0);
    Builder b=new Builder().setSession("Zapret Mobile").setConfigureIntent(open).setMtu(1500)
@@ -52,33 +59,56 @@ public class Tunnel extends VpnService {
    fd=proxy.jniCreateSocketWithCommandLine(args,password.getBytes("US-ASCII"));
    if(fd<0)throw new IOException("Ошибка локального прокси");
    final int socket=fd;
-   worker=new Thread(()->{
+   final Thread thread=new Thread(()->{
     proxy.jniStartProxy(socket);
+    Thread finished=Thread.currentThread();
     new Handler(Looper.getMainLooper()).post(()->{
-     if(active && fd==socket){fd=-1; status="Прокси остановлен";stopSelf();}
+     if(worker==finished){fd=-1;disconnect("Прокси остановлен");}
     });
    });
+   worker=thread;
    worker.start();
    TProxyService.TProxyStartService(cfg.getAbsolutePath(),tun.getFd());
    started=true;
    status="VPN включён • приложений "+count;
    active=true;
   }catch(Exception|LinkageError e){
-   status=e instanceof IOException?e.getMessage():"Не удалось запустить VPN";
-   android.util.Log.e("Zapret","VPN",e);stopSelf();
+   disconnect(e instanceof IOException?e.getMessage():"Не удалось запустить VPN");
   }
   return START_NOT_STICKY;
  }
- public void onRevoke(){stopSelf();}
- public void onDestroy(){
-  if(started)try{TProxyService.TProxyStopService();}catch(LinkageError ignored){}
+ public void onRevoke(){
+  new Handler(Looper.getMainLooper()).post(()->disconnect("Разрешение VPN отозвано"));
+ }
+ // Android may keep a VPN service bound after stopSelf(). Close the
+ // session before asking the framework to dispose of the service.
+ private void disconnect(String message){
+  closeSession();
+  status=message;
+  stopSelf();
+ }
+ private void closeSession(){
+  Thread previous=worker;
+  worker=null;
+  if(started){
+   started=false;
+   try{TProxyService.TProxyStopService();}catch(LinkageError ignored){}
+  }
   new File(getCacheDir(),"tun.yaml").delete();
   if(tun!=null)try{tun.close();}catch(IOException ignored){}
+  tun=null;
   int old=fd;fd=-1;
-  if(old>=0){proxy.jniStopProxy(old);try{worker.join(500);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
-  if(active && old>=0)status="Отключено";
+  if(old>=0 && previous!=null){
+   proxy.jniStopProxy(old);
+   try{previous.join(750);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+  }
+  if(active)status="Отключено";
   active=false;
-  stopForeground(true); super.onDestroy();
+  stopForeground(STOP_FOREGROUND_REMOVE);
+ }
+ public void onDestroy(){
+  closeSession();
+  super.onDestroy();
  }
 }
 

@@ -47,12 +47,15 @@ public class Main extends Activity {
   body.setPadding(dp(22),dp(35),dp(22),dp(38));
   scroll.setOnApplyWindowInsetsListener((v,in)->{v.setPadding(in.getSystemWindowInsetLeft(),in.getSystemWindowInsetTop(),in.getSystemWindowInsetRight(),in.getSystemWindowInsetBottom());return in;});
   setContentView(scroll);
-  line("Z   /   MOBILE                                      0.5",13,MINT,0).setTypeface(Typeface.DEFAULT_BOLD);
+  line("Z   /   MOBILE     •     0.5.1",13,MINT,0).setTypeface(Typeface.DEFAULT_BOLD);
   line("Zapret",38,Color.WHITE,10).setTypeface(Typeface.DEFAULT_BOLD);
   status=line("",15,GRAY,5);
   action=line("",20,BG,22);action.setGravity(Gravity.CENTER);action.setMinHeight(dp(70));action.setTypeface(Typeface.DEFAULT_BOLD);
   action.setOnClickListener(v->{
-   if(Tunnel.active){stopService(new Intent(this,Tunnel.class));return;}
+   if(Tunnel.active){
+    startService(new Intent(this,Tunnel.class).setAction(Tunnel.STOP));
+    return;
+   }
    if(Apps.selected(prefs).isEmpty()){Tunnel.status="Выберите хотя бы одно приложение";return;}
    Intent request=VpnService.prepare(this);
    if(request!=null)startActivityForResult(request,7);else connect();
