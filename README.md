@@ -1,4 +1,4 @@
-![Zapret Mobile — локальный VPN для Android](docs/cover.png)
+![Zapret Mobile — локальный VPN для Android](docs/zapret-mobile.svg)
 
 <p align="center">
 <strong><a href="https://github.com/astroelrik-lgtm/zapret-mobile/releases/latest/download/Zapret-Mobile.apk">Скачать APK</a></strong> ·
@@ -12,10 +12,11 @@
 ## Интерфейс
 
 <p align="center">
-<a href="docs/start.png"><img src="docs/intro.gif" width="33%" alt="Заставка при входе и главный экран"></a>
-<img src="docs/active.png" width="33%" alt="VPN включён для всех приложений">
-<img src="docs/profiles.png" width="27%" alt="Ручной режим с иконками выбранных приложений и профилем">
+<img src="docs/auto-layers.svg" width="49%" alt="Автоматический режим. VPN включён для всех приложений. Внизу можно настроить запуск после перезагрузки.">
+<img src="docs/manual-layers.svg" width="49%" alt="Ручной режим. Выбраны YouTube, Discord, X и Telegram. Под иконками можно изменить список и выбрать профиль.">
 </p>
+
+[Посмотреть анимацию запуска](docs/intro.gif) · [Все приложения](docs/auto-layers.svg) · [Свой список](docs/manual-layers.svg)
 
 Заставка появляется при входе в Zapret. Коснитесь экрана, чтобы пропустить её. Если в Android отключены анимации, сразу откроется главный экран.
 
