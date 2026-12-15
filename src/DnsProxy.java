@@ -11,6 +11,11 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Forward the VPN's ordinary UDP DNS requests to Cloudflare over HTTPS. */
 final class DnsProxy extends ByeDpiProxy implements Closeable {
+    volatile AutoPilot pilot;
+    @Override protected int onProfile(String host){
+        AutoPilot p=pilot;
+        return p==null?0:p.route(host);
+    }
     private static final int HEADER=10; // RFC 1928 UDP header, IPv4
     private final ThreadPoolExecutor pool=new ThreadPoolExecutor(6,6,20,TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(42));
@@ -45,7 +50,7 @@ final class DnsProxy extends ByeDpiProxy implements Closeable {
             }
         } finally {release(socket);}
     }
-    private static byte[] exchange(String ip,byte[] query) throws IOException {
+    static byte[] exchange(String ip,byte[] query) throws IOException {
         HttpsURLConnection c=(HttpsURLConnection)new URL("https://"+ip+"/dns-query").openConnection(Proxy.NO_PROXY);
         c.setConnectTimeout(2300);
         c.setReadTimeout(2600);

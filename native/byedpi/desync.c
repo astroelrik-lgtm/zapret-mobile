@@ -502,6 +502,19 @@ ssize_t desync(int sfd, char *buffer, size_t bfsize,
             else 
                 pos += (host - buffer);
         }
+        else if (part.flag == OFFSET_SLD || part.flag == OFFSET_MIDSLD ||
+                 part.flag == OFFSET_ENDHOST) {
+            if (type != IS_HTTPS || !host || len < 1 || dp.tlsrec_n) continue;
+            // Locate the label before the final dot within the bounded SNI.
+            int last = len;
+            while (last > 0 && host[last - 1] != '.') last--;
+            int end = last ? last - 1 : len;
+            int start = end;
+            while (start > 0 && host[start - 1] != '.') start--;
+            int at = part.flag == OFFSET_ENDHOST ? len :
+                     part.flag == OFFSET_SLD ? start : start + (end - start)/2;
+            pos += host - buffer + at;
+        }
         else if (pos < 0 || part.flag == OFFSET_END) {
             pos += n;
         }
@@ -540,7 +553,7 @@ ssize_t desync(int sfd, char *buffer, size_t bfsize,
             case DESYNC_SPLIT:
             case DESYNC_NONE:
                 s = send(sfd, buffer + lp, pos - lp, 0);
-                wait_send_if_support(sfd);
+                if (!dp.quick) { wait_send_if_support(sfd); }
                 break;
                 
             default:

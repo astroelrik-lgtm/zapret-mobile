@@ -360,6 +360,9 @@ int parse_offset(struct part *part, const char *str)
         case 's': 
             part->flag = OFFSET_SNI;
             break;
+        case 'l': part->flag = OFFSET_SLD; break;
+        case 'm': part->flag = OFFSET_MIDSLD; break;
+        case 'x': part->flag = OFFSET_ENDHOST; break;
         case 'h': 
             part->flag = OFFSET_HOST;
             break;

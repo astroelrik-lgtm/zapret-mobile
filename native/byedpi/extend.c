@@ -102,7 +102,9 @@ static inline bool check_port(uint16_t *p, struct sockaddr_in6 *dst)
 int connect_hook(struct poolhd *pool, struct eval *val, 
         struct sockaddr_ina *dst, int next)
 {
-    int m = mode_add_get(dst, -1);
+    // Shared CDN IPs can serve unrelated hosts. In multi-profile mode,
+    // resolve each new flow by its hostname instead of inheriting an IP hit.
+    int m = params.profile_count ? -1 : mode_add_get(dst, -1);
     val->cache = (m == 0);
     val->attempt = m < 0 ? 0 : m;
     
@@ -146,7 +148,7 @@ int reconnect(struct poolhd *pool, struct eval *val, int m)
     
     client->type = EV_IGNORE;
     client->attempt = m;
-    client->cache = 1;
+    client->cache = !params.profile_count;
     client->buff.offset = 0;
     return 0;
 }
@@ -402,9 +404,17 @@ int on_desync(struct poolhd *pool, struct eval *val,
     memcpy(val->buff.data + val->buff.size - n, buffer, n);
     
     int m = val->attempt;
+    int profile = val->probe_profile;
+    if (!m && !profile && params.profile_count) {
+        extern int vpn_profile(const char *, int);
+        char *host = NULL;
+        int len = parse_tls(val->buff.data, val->buff.size, &host);
+        if (!len) len = parse_http(val->buff.data, val->buff.size, &host, 0);
+        if (len > 0) profile = vpn_profile(host, len);
+    }
     if (!m) for (; m < params.dp_count; m++) {
         struct desync_params *dp = &params.dp[m];
-        if (!dp->detect &&
+        if (dp->profile == profile && !dp->detect &&
                 (!dp->pf[0] || check_port(dp->pf, &val->pair->in6)) &&
                 (!dp->proto || check_proto_tcp(dp->proto, val)) &&
                 (!dp->hosts || check_host(dp->hosts, val))) {
@@ -429,7 +439,7 @@ ssize_t udp_hook(struct eval *val,
     int m = val->attempt;
     if (!m) for (; m < params.dp_count; m++) {
         struct desync_params *dp = &params.dp[m];
-        if (!dp->detect && 
+        if (dp->profile == 0 && !dp->detect &&
                 (!dp->proto || (dp->proto & IS_UDP)) &&
                 (!dp->pf[0] || check_port(dp->pf, &dst->in6))) {
             break;

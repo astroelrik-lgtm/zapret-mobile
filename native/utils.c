@@ -27,6 +27,11 @@ int parse_args(int argc, char **argv)
         opt[o++] = options[i].val;
         for (int c = options[i].has_arg; c; --c) opt[o++] = ':';
     }
+    if (o + 4 >= sizeof(opt)) return -1;
+    opt[o++] = 'J';
+    opt[o++] = 'Z';
+    opt[o++] = ':';
+    int profile = 0;
     params.laddr.sin6_port = htons(1080);
 
     int rez;
@@ -116,6 +121,19 @@ int parse_args(int argc, char **argv)
                 params.tfo = 1;
                 break;
 
+            // Internal group marker. Profiles share one event loop, but their
+            // filters and retries must never spill into adjacent groups.
+            case 'J':
+                dp->quick = 1;
+                break;
+            case 'Z':
+                val = strtol(optarg, &end, 10);
+                if (*end || val != params.profile_count || val >= 96) invalid = 1;
+                else {
+                    profile = dp->profile = (int)val;
+                    params.profile_count++;
+                }
+                break;
             case 'A':
                 dp = add((void *)&params.dp, &params.dp_count,
                          sizeof(struct desync_params));
@@ -123,6 +141,7 @@ int parse_args(int argc, char **argv)
                     reset_params();
                     return -1;
                 }
+                dp->profile = profile;
                 end = optarg;
                 while (end && !invalid) {
                     switch (*end) {

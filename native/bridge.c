@@ -19,6 +19,26 @@ unsigned char session_key[32];
 static JNIEnv *loop_env;
 static jobject loop_proxy;
 static jmethodID dns_method;
+static jmethodID profile_method;
+int vpn_profile(const char *host, int n) {
+    if (!profile_method || !host || n < 1 || n > 253) return 0;
+    char name[254];
+    for (int i=0; i<n; i++) {
+        unsigned char c = (unsigned char)host[i];
+        if (c < 33 || c > 126) return 0;
+        name[i] = (char)c;
+    }
+    name[n] = 0;
+    JNIEnv *env = loop_env;
+    jstring value = (*env)->NewStringUTF(env, name);
+    int result = 0;
+    if (value) {
+        result = (*env)->CallIntMethod(env, loop_proxy, profile_method, value);
+        (*env)->DeleteLocalRef(env, value);
+    }
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return 0; }
+    return result >= 0 && result < params.profile_count ? result : 0;
+}
 void vpn_dns(int fd, const char *packet, int length) {
     if (!dns_method || length < 22 || length > 4106) return;
     JNIEnv *env = loop_env;
@@ -50,7 +70,7 @@ JNIEXPORT jint JNICALL JNI(jniCreateSocketWithCommandLine)(JNIEnv *env, jobject 
     int fd = -1;
     if (control >= 0) goto done;
     int n = (*env)->GetArrayLength(env, argv);
-    if (n < 1 || n > 128) goto done;
+    if (n < 1 || n > 4096) goto done;
     if (!secret || (*env)->GetArrayLength(env, secret)!=32) goto done;
     (*env)->GetByteArrayRegion(env,secret,0,32,(jbyte *)session_key);
     args = calloc(n + 1, sizeof(char *));
@@ -84,9 +104,11 @@ JNIEXPORT jint JNICALL JNI(jniStartProxy)(JNIEnv *env, jobject self, jint fd) {
     loop_proxy = self;
     jclass cls = (*env)->GetObjectClass(env, self);
     dns_method = (*env)->GetMethodID(env, cls, "onDns", "(I[B)V");
+    profile_method = (*env)->GetMethodID(env, cls, "onProfile", "(Ljava/lang/String;)I");
     NOT_EXIT = 1;
     int rc = event_loop(fd);
     dns_method = NULL;
+    profile_method = NULL;
     loop_proxy = NULL;
     loop_env = NULL;
     pthread_mutex_lock(&lock);

@@ -16,6 +16,8 @@ public class Main extends Activity {
     private FrameLayout root;
     private Reveal.Badge badge;
     private Apps apps;
+    private SettingsPanel panel;
+    private TextView report,inspect,config;
     SharedPreferences prefs;
     private TextView status,action,mode,detail,edit,scope,automatic,manual,profileTitle;
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -86,19 +88,25 @@ public class Main extends Activity {
         mode.setVisibility(all?View.GONE:View.VISIBLE);
         profileTitle.setVisibility(all?View.GONE:View.VISIBLE);
         if(all){
-            detail.setText("Просто откройте нужное приложение. Zapret сам подберёт правила для каждого нового соединения.");
-        }else select(Profiles.valid(prefs.getInt("mode",0)));
+            detail.setText("Zapret проверит доступность сервисов и подберёт стратегию для каждого. Выбирать приложения не нужно.");
+        }else {
+            int n=SettingsPanel.read(prefs).find(prefs.getString("strategy",""));
+            select(n<0?Profiles.valid(prefs.getInt("mode",0)):n);
+        }
     }
     private void select(int n){
-        n=Profiles.valid(n);
-        prefs.edit().putInt("mode",n).apply();
-        mode.setText(Profiles.ALL[n].name+"    ⌄");
-        detail.setText(Profiles.ALL[n].description);
+        Rules r=SettingsPanel.read(prefs);
+        if(n<0||n>=r.profiles.size())n=0;
+        Profiles p=r.profiles.get(n);
+        prefs.edit().putInt("mode",Profiles.valid(n)).putString("strategy",p.name).apply();
+        mode.setText(p.name+"    ⌄");
+        detail.setText(p.description);
     }
     public void onCreate(Bundle b){
         super.onCreate(b);
         prefs=getSharedPreferences("prefs",0);
         apps=new Apps(this);
+        panel=new SettingsPanel(this);
         root=new FrameLayout(this);
         root.setBackgroundColor(BG);
         ScrollView scroll=new ScrollView(this);
@@ -120,7 +128,7 @@ public class Main extends Activity {
         TextView name=label("Zapret",32,Color.WHITE);
         name.setTypeface(Typeface.DEFAULT_BOLD);name.setPadding(dp(10),0,0,0);
         header.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-        TextView version=label("0.5.1",13,MINT);
+        TextView version=label("0.6.0",13,MINT);
         version.setPadding(dp(10),dp(5),dp(10),dp(5));version.setBackground(rounded(0xff1c3339,10));
         header.addView(version);
         status=line("",15,GRAY,18);
@@ -160,12 +168,26 @@ public class Main extends Activity {
         mode=line("",17,Color.WHITE,8);
         mode.setBackground(shape(CARD));mode.setPadding(dp(16),dp(14),dp(16),dp(14));
         settings.add(mode);
-        mode.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Профиль подключения")
-            .setSingleChoiceItems(Profiles.names(),Profiles.valid(prefs.getInt("mode",0)),
-                (d,i)->{if(!Tunnel.active)select(i);d.dismiss();}).show());
+        mode.setOnClickListener(v->{
+            Rules r=SettingsPanel.read(prefs);
+            new AlertDialog.Builder(this).setTitle("Стратегии • "+r.profiles.size())
+                .setSingleChoiceItems(r.names(),r.find(prefs.getString("strategy","Авто")),
+                    (d,i)->{if(!Tunnel.active)select(i);d.dismiss();}).show();
+        });
         detail=line("",14,GRAY,12);
         detail.setLineSpacing(dp(2),1);
         showScope();
+        line("ДИАГНОСТИКА",12,MINT,20).setLetterSpacing(.1f);
+        report=line("",14,Color.WHITE,9);
+        report.setBackground(shape(CARD));
+        report.setPadding(dp(16),dp(13),dp(16),dp(13));
+        report.setLineSpacing(dp(2),1);
+        inspect=line("Проверить стратегии    ›",16,MINT,8);
+        inspect.setMinHeight(dp(44));inspect.setGravity(Gravity.CENTER_VERTICAL);
+        inspect.setOnClickListener(v->panel.report());
+        config=line("Стратегии и сайты    ›",16,Color.WHITE,4);
+        config.setBackground(shape(CARD));config.setPadding(dp(16),dp(14),dp(16),dp(14));
+        config.setOnClickListener(v->panel.edit());
         Switch boot=put(body,new Switch(this),20);
         boot.setText("Запуск после перезагрузки");boot.setTextSize(15);boot.setTextColor(Color.WHITE);
         boot.setPadding(dp(16),dp(14),dp(16),dp(14));boot.setBackground(shape(CARD));
@@ -195,10 +217,14 @@ public class Main extends Activity {
     }
     protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==21||request==22){panel.result(request,result,data);return;}
         if(request==7){pending=false;if(result==RESULT_OK)connect();else Tunnel.status="Нет разрешения VPN";}
     }
     private final Runnable refresh=new Runnable(){public void run(){
         boolean on=Tunnel.active;
+        AutoPilot current=Tunnel.monitor;
+        String s=current==null?"После включения Zapret проверит YouTube, Telegram, Discord и X через HTTPS.":current.summary();
+        if(!s.contentEquals(report.getText()))report.setText(s);
         status.setText(Tunnel.status);status.setTextColor(on?MINT:GRAY);
         if(!Boolean.valueOf(on).equals(action.getTag())){
             action.setTag(on);action.setText(on?"Отключить":"Включить");
@@ -209,5 +235,5 @@ public class Main extends Activity {
     }};
     protected void onResume(){super.onResume();refresh.run();}
     protected void onPause(){handler.removeCallbacks(refresh);super.onPause();}
-    protected void onDestroy(){apps.close();super.onDestroy();}
+    protected void onDestroy(){panel.close();apps.close();super.onDestroy();}
 }

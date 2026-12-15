@@ -12,6 +12,7 @@ public class Tunnel extends VpnService {
  static final String STOP="local.zapret.mobile.STOP";
  static volatile boolean active;
  static volatile String status="Отключено";
+ static volatile AutoPilot monitor;
  ParcelFileDescriptor tun;
  DnsProxy proxy;
  int fd=-1;
@@ -47,13 +48,15 @@ public class Tunnel extends VpnService {
     }
     if(count==0)throw new IOException("Выберите установленное приложение");
    }
-   int mode=all?0:Profiles.valid(prefs.getInt("mode",0));
+   Rules rules=SettingsPanel.read(prefs);
+   int mode=all?0:rules.find(prefs.getString("strategy",""));
+   if(mode<0)mode=Profiles.valid(prefs.getInt("mode",0));
    int port=20000+new java.security.SecureRandom().nextInt(30000);
    File hosts=new File(getFilesDir(),"hosts.txt");
-   if(mode==3)try(InputStream in=getAssets().open("hosts.txt")){
+   try(InputStream in=getAssets().open("hosts.txt")){
     Files.copy(in,hosts.toPath(),StandardCopyOption.REPLACE_EXISTING);
    }
-   String[] args=Profiles.ALL[mode].arguments(port,hosts.getAbsolutePath());
+   String[] args=Profiles.bundle(rules.profiles,mode,port,hosts.getAbsolutePath());
    File cfg=new File(getCacheDir(),"tun.yaml");
    String password=UUID.randomUUID().toString().replace("-","");
    String data="misc:\n  task-stack-size: 81920\nsocks5:\n  mtu: 8500\n  address: 127.0.0.1\n  port: "+port+"\n  udp: udp\n  username: z\n  password: '" + password + "'\n";
@@ -61,6 +64,8 @@ public class Tunnel extends VpnService {
    tun=b.establish();
    if(tun==null)throw new IOException("Разрешите VPN и повторите");
    proxy=new DnsProxy();
+   monitor=new AutoPilot(this,rules,port,password.getBytes("US-ASCII"),mode);
+   proxy.pilot=monitor;
    fd=proxy.jniCreateSocketWithCommandLine(args,password.getBytes("US-ASCII"));
    if(fd<0)throw new IOException("Ошибка локального прокси");
    final int socket=fd;
@@ -78,6 +83,7 @@ public class Tunnel extends VpnService {
    started=true;
    status=all?"VPN включён • все приложения":"VPN включён • приложений "+count;
    active=true;
+   monitor.start();
   }catch(Exception|LinkageError e){
    disconnect(e instanceof IOException?e.getMessage():"Не удалось запустить VPN");
   }
@@ -94,6 +100,8 @@ public class Tunnel extends VpnService {
   stopSelf();
  }
  private void closeSession(){
+  AutoPilot checks=monitor;monitor=null;
+  if(checks!=null)checks.close();
   Thread previous=worker;
   worker=null;
   if(started){

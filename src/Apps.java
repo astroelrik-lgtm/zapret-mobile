@@ -17,7 +17,7 @@ import java.util.concurrent.*;
 final class Apps {
     static final String YT="com.google.android.youtube", DC="com.discord",
         TG="org.telegram.messenger", X="com.twitter.android";
-    static final List<String> EXAMPLES=Arrays.asList(YT,DC,TG,X);
+    static final List<String> EXAMPLES=Arrays.asList(YT,DC,TG,"org.telegram.messenger.web",X);
 
     static boolean all(SharedPreferences prefs) {
         return prefs.getBoolean("allApps",true);

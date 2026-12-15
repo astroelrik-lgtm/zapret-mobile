@@ -758,11 +758,20 @@ static inline int on_request(struct poolhd *pool, struct eval *val,
     // Zapret Mobile: require RFC 1929 credentials before any SOCKS request.
     if (val->flag == -1) {
         extern unsigned char session_key[32];
-        if (n != 36 || buffer[0]!=1 || buffer[1]!=1 || buffer[2]!='z' || buffer[3]!=32)
+        // A diagnostic client uses a second username byte for the profile.
+        // Require the full session secret for both modes.
+        int extra = n == 37;
+        if ((n != 36 && !extra) || buffer[0]!=1 || buffer[1]!=1+extra ||
+                buffer[2]!='z' || buffer[3+extra]!=32)
             return -1;
+        if (extra) {
+            unsigned int id = (unsigned char)buffer[3];
+            if (!id || id >= (unsigned int)params.profile_count) return -1;
+            val->probe_profile = id;
+        }
         unsigned char diff=0;
         for (int i=0; i<32; ++i)
-            diff |= (unsigned char)buffer[4+i] ^ session_key[i];
+            diff |= (unsigned char)buffer[4+extra+i] ^ session_key[i];
         unsigned char reply[2]={1,diff ? 1 : 0};
         if (send(val->fd,reply,2,0)!=2 || diff) return -1;
         val->flag=FLAG_S5;

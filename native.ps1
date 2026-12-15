@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
-& "$env:ANDROID_NDK_HOME/ndk-build.cmd" -j4 APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true NDK_LIBS_OUT=hevlibs
+& "$env:ANDROID_NDK_HOME\ndk-build.cmd" -j4 APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true NDK_LIBS_OUT=hevlibs
 if($LASTEXITCODE -ne 0){throw "Tunnel build failed"}
 $cc=Join-Path $env:ANDROID_NDK_HOME 'toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe'
 $targets=@{'arm64-v8a'='aarch64';'armeabi-v7a'='armv7a';'x86'='i686';'x86_64'='x86_64'}

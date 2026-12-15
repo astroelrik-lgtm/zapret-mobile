@@ -23,6 +23,9 @@
 #define OFFSET_SNI 1
 #define OFFSET_HOST 2
 #define OFFSET_END 3
+#define OFFSET_SLD 4
+#define OFFSET_MIDSLD 5
+#define OFFSET_ENDHOST 6
 
 #define DETECT_HTTP_LOCAT 1
 #define DETECT_TLS_ERR 2
@@ -60,6 +63,8 @@ struct packet {
 };
 
 struct desync_params {
+    int profile;
+    int quick;
     int ttl;
     char *ip_options;
     ssize_t ip_options_len;
@@ -87,6 +92,7 @@ struct desync_params {
 };
 
 struct params {
+    int profile_count;
     int dp_count;
     struct desync_params *dp;
     long sfdelay;

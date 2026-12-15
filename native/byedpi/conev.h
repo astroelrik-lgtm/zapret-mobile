@@ -79,6 +79,7 @@ struct eval {
     };
     ssize_t recv_count;
     int attempt;
+    unsigned char probe_profile;
     char cache;
 };
 
