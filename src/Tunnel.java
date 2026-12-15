@@ -1,0 +1,86 @@
+package local.zapret.mobile;
+import android.app.*;
+import android.content.*;
+import android.net.VpnService;
+import android.os.*;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import io.github.dovecoteescapee.byedpi.core.*;
+
+public class Tunnel extends VpnService {
+ static volatile boolean active;
+ static volatile String status="Отключено";
+ ParcelFileDescriptor tun;
+ ByeDpiProxy proxy;
+ int fd=-1;
+ Thread worker;
+ boolean started;
+ public int onStartCommand(Intent intent,int flags,int id){
+  if(active || worker!=null)return START_NOT_STICKY;
+  try {
+   NotificationManager nm=getSystemService(NotificationManager.class);
+   nm.createNotificationChannel(new NotificationChannel("vpn","Подключение",NotificationManager.IMPORTANCE_LOW));
+   PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE);
+   startForeground(1,new Notification.Builder(this,"vpn").setSmallIcon(android.R.drawable.stat_sys_upload_done)
+     .setContentTitle("Zapret Mobile").setContentText("Локальный VPN • нажмите для управления").setContentIntent(open).setOngoing(true).build());
+   SharedPreferences prefs=getSharedPreferences("prefs",0);
+   Builder b=new Builder().setSession("Zapret Mobile").setConfigureIntent(open).setMtu(1500)
+    .addAddress("10.10.10.10",32).addRoute("0.0.0.0",0).addDnsServer("1.1.1.1");
+   if(Build.VERSION.SDK_INT>=29)b.setMetered(false);
+   int count=0;
+   for(String idName:Apps.selected(prefs)){
+    if(getPackageName().equals(idName))continue;
+    try{b.addAllowedApplication(idName);count++;}
+    catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+   }
+   if(count==0)throw new IOException("Выберите установленное приложение");
+   int mode=Profiles.valid(prefs.getInt("mode",0));
+   int port=20000+new java.security.SecureRandom().nextInt(30000);
+   File hosts=new File(getFilesDir(),"hosts.txt");
+   if(mode==3)try(InputStream in=getAssets().open("hosts.txt")){
+    Files.copy(in,hosts.toPath(),StandardCopyOption.REPLACE_EXISTING);
+   }
+   String[] args=Profiles.ALL[mode].arguments(port,hosts.getAbsolutePath());
+   File cfg=new File(getCacheDir(),"tun.yaml");
+   String password=UUID.randomUUID().toString().replace("-","");
+   String data="misc:\n  task-stack-size: 81920\nsocks5:\n  mtu: 8500\n  address: 127.0.0.1\n  port: "+port+"\n  udp: udp\n  username: z\n  password: '" + password + "'\n";
+   Files.write(cfg.toPath(),data.getBytes("UTF-8"));
+   tun=b.establish();
+   if(tun==null)throw new IOException("Разрешите VPN и повторите");
+   proxy=new ByeDpiProxy();
+   fd=proxy.jniCreateSocketWithCommandLine(args,password.getBytes("US-ASCII"));
+   if(fd<0)throw new IOException("Ошибка локального прокси");
+   final int socket=fd;
+   worker=new Thread(()->{
+    proxy.jniStartProxy(socket);
+    new Handler(Looper.getMainLooper()).post(()->{
+     if(active && fd==socket){fd=-1; status="Прокси остановлен";stopSelf();}
+    });
+   });
+   worker.start();
+   TProxyService.TProxyStartService(cfg.getAbsolutePath(),tun.getFd());
+   started=true;
+   status="VPN включён • приложений "+count;
+   active=true;
+  }catch(Exception|LinkageError e){
+   status=e instanceof IOException?e.getMessage():"Не удалось запустить VPN";
+   android.util.Log.e("Zapret","VPN",e);stopSelf();
+  }
+  return START_NOT_STICKY;
+ }
+ public void onRevoke(){stopSelf();}
+ public void onDestroy(){
+  if(started)try{TProxyService.TProxyStopService();}catch(LinkageError ignored){}
+  new File(getCacheDir(),"tun.yaml").delete();
+  if(tun!=null)try{tun.close();}catch(IOException ignored){}
+  int old=fd;fd=-1;
+  if(old>=0){proxy.jniStopProxy(old);try{worker.join(500);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
+  if(active && old>=0)status="Отключено";
+  active=false;
+  stopForeground(true); super.onDestroy();
+ }
+}
+
+
+

@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// One native proxy per process. Only the worker frees an active session.
+#include <jni.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include "byedpi/proxy.h"
+#include "byedpi/params.h"
+#include "main.h"
+#include "utils.h"
+#define JNI(name) Java_io_github_dovecoteescapee_byedpi_core_ByeDpiProxy_##name
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static int control = -1;
+static char **args;
+static int count;
+unsigned char session_key[32];
+
+static void cleanup(void) {
+    if (control >= 0) close(control);
+    control = -1;
+    memset(session_key,0,sizeof(session_key));
+    reset_params();
+    for (int i = 0; i < count; ++i) free(args[i]);
+    free(args);
+    args = NULL;
+    count = 0;
+}
+JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
+    default_params = params;
+    return JNI_VERSION_1_6;
+}
+JNIEXPORT jint JNICALL JNI(jniCreateSocketWithCommandLine)(JNIEnv *env, jobject self, jobjectArray argv, jbyteArray secret) {
+    pthread_mutex_lock(&lock);
+    int fd = -1;
+    if (control >= 0) goto done;
+    int n = (*env)->GetArrayLength(env, argv);
+    if (n < 1 || n > 128) goto done;
+    if (!secret || (*env)->GetArrayLength(env, secret)!=32) goto done;
+    (*env)->GetByteArrayRegion(env,secret,0,32,(jbyte *)session_key);
+    args = calloc(n + 1, sizeof(char *));
+    if (!args) goto done;
+    for (int i = 0; i < n; ++i) {
+        jstring value = (*env)->GetObjectArrayElement(env, argv, i);
+        if (!value) goto fail;
+        const char *s = (*env)->GetStringUTFChars(env, value, NULL);
+        if (!s) goto fail;
+        args[i] = strdup(s);
+        (*env)->ReleaseStringUTFChars(env, value, s);
+        (*env)->DeleteLocalRef(env, value);
+        if (!args[i]) goto fail;
+        ++count;
+    }
+    if (parse_args(n, args) < 0) goto fail;
+    fd = listen_socket((struct sockaddr_ina *)&params.laddr);
+    if (fd < 0) goto fail;
+    control = dup(fd);
+    if (control >= 0) goto done;
+    close(fd);
+    fd = -1;
+fail:
+    cleanup();
+done:
+    pthread_mutex_unlock(&lock);
+    return fd;
+}
+JNIEXPORT jint JNICALL JNI(jniStartProxy)(JNIEnv *env, jobject self, jint fd) {
+    NOT_EXIT = 1;
+    int rc = event_loop(fd);
+    pthread_mutex_lock(&lock);
+    cleanup();
+    pthread_mutex_unlock(&lock);
+    return rc;
+}
+JNIEXPORT jint JNICALL JNI(jniStopProxy)(JNIEnv *env, jobject self, jint fd) {
+    pthread_mutex_lock(&lock);
+    int rc = control < 0 ? 0 : shutdown(control, SHUT_RDWR);
+    pthread_mutex_unlock(&lock);
+    return rc;
+}
