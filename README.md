@@ -14,7 +14,7 @@
 | Платформа | Приложение | Скачать | Исходный код |
 | --- | --- | --- | --- |
 | Android 8 и новее | Zapret Mobile 0.8.0 | [APK для Android](https://github.com/astroelrik-lgtm/zapret-mobile/releases/latest/download/Zapret-Mobile.apk) | [Mobile](https://github.com/astroelrik-lgtm/zapret-mobile) |
-| Windows x64 | Zapret Desktop 1.0.0 | [ZIP для Windows](https://github.com/astroelrik-lgtm/zapret-mobile/releases/download/desktop-v1.0.0/Zapret-Desktop-1.0.0.zip) | [Desktop](https://github.com/astroelrik-lgtm/zapret-desktop/tree/v1.0.0) |
+| Windows x64 | Zapret Desktop 1.0.0 | [ZIP для Windows](https://github.com/astroelrik-lgtm/zapret-mobile/releases/download/desktop-v1.0.0/Zapret-Desktop-1.0.0.zip) | [Desktop](https://github.com/astroelrik-lgtm/zapret-desktop/tree/ef2c111c91b584a5f7475952b2bca1b9afeeed6e) |
 
 [![Главное окно Zapret Desktop с пиксельной кнопкой подключения и автоподбором](docs/desktop.png)](https://github.com/astroelrik-lgtm/zapret-mobile/releases/tag/desktop-v1.0.0)
 
