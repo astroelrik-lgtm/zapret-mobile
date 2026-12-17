@@ -128,7 +128,7 @@ public class Main extends Activity {
         TextView name=label("Zapret",32,Color.WHITE);
         name.setTypeface(Typeface.DEFAULT_BOLD);name.setPadding(dp(10),0,0,0);
         header.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-        TextView version=label("0.7.0",13,MINT);
+        TextView version=label("0.8.0",13,MINT);
         version.setPadding(dp(10),dp(5),dp(10),dp(5));version.setBackground(rounded(0xff1c3339,10));
         header.addView(version);
         status=line("",15,GRAY,18);
@@ -177,6 +177,10 @@ public class Main extends Activity {
         detail=line("",14,GRAY,12);
         detail.setLineSpacing(dp(2),1);
         showScope();
+        TextView telegram=line("Telegram  ·  Прокси    ›",16,MINT,12);
+        telegram.setBackground(shape(CARD));
+        telegram.setPadding(dp(16),dp(14),dp(16),dp(14));
+        telegram.setOnClickListener(v->panel.telegram());
         line("ДИАГНОСТИКА",12,MINT,20).setLetterSpacing(.1f);
         report=line("",14,Color.WHITE,9);
         report.setBackground(shape(CARD));

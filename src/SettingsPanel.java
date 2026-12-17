@@ -9,12 +9,18 @@ import android.view.*;
 import android.widget.*;
 import java.util.concurrent.*;
 import java.io.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 final class SettingsPanel {
     private final Main host;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService files=Executors.newSingleThreadExecutor();
-    private AlertDialog editor,diagnostics;
+    private AlertDialog editor,diagnostics,proxies;
+    private ExecutorService checks;
+    private int generation;
     private EditText strategies,domains;
     private String pendingExport;
     SettingsPanel(Main host){this.host=host;}
@@ -23,6 +29,7 @@ final class SettingsPanel {
     }
     void close(){
         ui.removeCallbacksAndMessages(null);files.shutdownNow();
+        if(proxies!=null)proxies.dismiss();
         if(editor!=null)editor.dismiss();
         if(diagnostics!=null)diagnostics.dismiss();
     }
@@ -61,6 +68,114 @@ final class SettingsPanel {
         return e;
     }
     private void notice(String t){Toast.makeText(host,t,Toast.LENGTH_LONG).show();}
+    private void openTelegram(String link){
+        for(String pkg:new String[]{Apps.TG,"org.telegram.messenger.web"}){
+            try{
+                host.startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(link)).setPackage(pkg));
+                return;
+            }catch(ActivityNotFoundException|SecurityException ignored){}
+        }
+        notice("Установите Telegram для Android");
+    }
+    void telegram(){
+        if(proxies!=null&&proxies.isShowing())return;
+        LinearLayout l=column();
+        line(l,"Добавьте по очереди два сервера и подтвердите каждый в Telegram. В «Данные и память → Настройки прокси» включите автопереключение. Оно работает и без Zapret.",Color.WHITE,15);
+        line(l,"Оператор видит IP и время подключения. TCP показывает только доступность порта. Статус подключения смотрите в Telegram.",Main.GRAY,14);
+        LinearLayout rows=column();rows.setPadding(0,0,0,0);l.addView(rows);
+        TextView status=line(l,"",Main.GRAY,14);
+        TextView test=button(l,"Проверить и отсортировать");
+        TextView update=button(l,"Найти бесплатные прокси");
+        line(l,"Публичные каналы в Telegram",Main.GRAY,14);
+        for(String channel:new String[]{"ProxyFreeMTProto","ProxyFree_Ru"})
+            button(l,"@"+channel+"    ↗").setOnClickListener(v->openTelegram("tg://resolve?domain="+channel));
+        line(l,"Ссылки MTProxy",Color.WHITE,16);
+        line(l,"Вставьте ссылки t.me/proxy или tg://proxy с ключом в HEX. До 12 серверов. Список хранится на телефоне отдельно от экспорта.",Main.GRAY,14);
+        EditText links=field(l,"");
+        links.setHint("https://t.me/proxy?…");
+        links.setHintTextColor(Main.GRAY);links.setMinLines(2);links.setMaxLines(5);
+        links.setSaveEnabled(false);links.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        links.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        TextView add=button(l,"Добавить и проверить");
+        TextView clear=button(l,"Очистить список в Zapret");
+        List<TelegramProxy> saved=TelegramProxy.read(host.prefs.getString("telegram-links",""));
+        Map<String,Integer> times=new java.util.HashMap<>();
+        Runnable render=()->{
+            rows.removeAllViews();
+            List<TelegramProxy> order=new ArrayList<>(saved);
+            order.sort(java.util.Comparator.comparingInt(p->{
+                int t=times.getOrDefault(p.address(),-1);return t<0?Integer.MAX_VALUE:t;
+            }));
+            for(TelegramProxy p:order){
+                Integer t=times.get(p.address());
+                String label=t==null?"открыть":t<0?"нет ответа":"TCP "+t+" мс";
+                button(rows,p.address()+"  ·  "+label+"    ↗").setOnClickListener(v->openTelegram(p.link()));
+            }
+            test.setEnabled(!saved.isEmpty());test.setAlpha(saved.isEmpty()?.45f:1f);
+            clear.setVisibility(saved.isEmpty()?View.GONE:View.VISIBLE);
+        };
+        Runnable check=()->{
+            int id=++generation;
+            if(checks!=null)checks.shutdownNow();
+            checks=Executors.newFixedThreadPool(3);
+            times.clear();render.run();
+            status.setText(saved.isEmpty()?"Список пуст":"Проверяем доступность…");
+            for(TelegramProxy p:saved)checks.execute(()->{
+                int ms=p.check();
+                ui.post(()->{
+                    if(id!=generation)return;
+                    times.put(p.address(),ms);
+                    if(times.size()==saved.size()){
+                        int ok=0;for(int t:times.values())if(t>=0)ok++;
+                        status.setText("Доступно по TCP   "+ok+" из "+saved.size());
+                        render.run();
+                    }
+                });
+            });
+        };
+        Runnable persist=()->{
+            host.prefs.edit().putString("telegram-links",TelegramProxy.encode(saved)).apply();
+            check.run();
+        };
+        add.setOnClickListener(v->{
+            try{
+                if(links.getText().toString().trim().isEmpty()){notice("Вставьте ссылку");return;}
+                List<TelegramProxy> list=TelegramProxy.read(TelegramProxy.encode(saved)+links.getText());
+                saved.clear();saved.addAll(list);links.setText("");persist.run();
+            }catch(IllegalArgumentException ex){notice("Проверьте адрес, порт, ключ HEX и лимит 12 серверов");}
+        });
+        clear.setOnClickListener(v->new AlertDialog.Builder(host).setMessage("Очистить список в Zapret? Настройки Telegram сохранятся.")
+            .setNegativeButton("Отмена",null).setPositiveButton("Очистить",(d,w)->{saved.clear();persist.run();}).show());
+        test.setOnClickListener(v->check.run());
+        update.setOnClickListener(v->{
+            int id=++generation;
+            status.setText("Загружаем публикации с t.me…");
+            files.execute(()->{
+                Map<String,TelegramProxy> found=new LinkedHashMap<>();
+                for(boolean source:new boolean[]{false,true}){
+                    if(Thread.currentThread().isInterrupted())return;
+                    try{for(TelegramProxy p:TelegramProxy.fetch(source))found.put(p.address(),p);}
+                    catch(IOException|RuntimeException ignored){}
+                }
+                ui.post(()->{
+                    if(id!=generation)return;
+                    if(found.isEmpty()){status.setText("Список не загружен. Откройте канал в Telegram и скопируйте ссылку.");return;}
+                    status.setText("Найдено серверов   "+found.size());
+                    new AlertDialog.Builder(host).setTitle("Добавить в Zapret и проверить?")
+                        .setMessage(String.join("\n",found.keySet())+"\n\nВладельцы публичных серверов не проверены. Существующие записи сохранятся.")
+                        .setNegativeButton("Отмена",null).setPositiveButton("Добавить",(d,w)->{
+                            if(id!=generation)return;
+                            for(TelegramProxy p:saved)found.remove(p.address());
+                            for(TelegramProxy p:found.values())if(saved.size()<12)saved.add(p);
+                            persist.run();
+                        }).show();
+                });
+            });
+        });
+        proxies=show("Telegram · MTProxy",l,null);
+        proxies.setOnDismissListener(d->{generation++;if(checks!=null)checks.shutdownNow();});
+        render.run();status.setText(saved.isEmpty()?"Добавьте сервер или откройте канал ниже":"Нажмите на сервер для перехода в Telegram");
+    }
     private Rules validateFields(){
         try{return new Rules(strategies.getText().toString(),domains.getText().toString());}
         catch(IllegalArgumentException ex){
