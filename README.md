@@ -7,6 +7,23 @@
 <a href="https://github.com/astroelrik-lgtm/zapret-mobile/issues">Сообщить об ошибке</a>
 </p>
 
+## 18 декабря 2026 · Вышел Zapret Desktop 1.0.0 для Windows
+
+**Zapret Desktop** — отдельный лаунчер для Windows x64 на основе [Flowseal 2.0.0](https://github.com/Flowseal/zapret-discord-youtube/releases/tag/2.0.0). Теперь на этой странице можно скачать обе программы.
+
+| Платформа | Приложение | Скачать | Исходный код |
+| --- | --- | --- | --- |
+| Android 8 и новее | Zapret Mobile 0.8.0 | [APK для Android](https://github.com/astroelrik-lgtm/zapret-mobile/releases/latest/download/Zapret-Mobile.apk) | [Mobile](https://github.com/astroelrik-lgtm/zapret-mobile) |
+| Windows x64 | Zapret Desktop 1.0.0 | [ZIP для Windows](https://github.com/astroelrik-lgtm/zapret-mobile/releases/download/desktop-v1.0.0/Zapret-Desktop-1.0.0.zip) | [Desktop](https://github.com/astroelrik-lgtm/zapret-desktop/tree/v1.0.0) |
+
+[![Главное окно Zapret Desktop с пиксельной кнопкой подключения и автоподбором](docs/desktop.png)](https://github.com/astroelrik-lgtm/zapret-mobile/releases/tag/desktop-v1.0.0)
+
+Лаунчер подбирает стратегию из 24 профилей, проверяет доступность сайтов и обновляет движок Flowseal. В нём можно редактировать списки сайтов, выбирать прокси для Telegram Desktop и сворачивать окно в системный трей.
+
+**Как запустить на Windows** — полностью распакуйте ZIP, оставьте папку Engines рядом с ZapretDesktop.exe и откройте программу. Нажмите на пиксельную букву Z и подтвердите запуск движка в окне Windows.
+
+[Подробности выпуска для Windows](https://github.com/astroelrik-lgtm/zapret-mobile/releases/tag/desktop-v1.0.0) · [Инструкция для Android](#начало-работы)
+
 **Zapret Mobile** обрабатывает соединения прямо на Android без root. Нажмите «Включить» и откройте нужное приложение. В автоматическом режиме список программ и профиль выбирать не нужно. Поддерживается Android 8 и новее.
 
 ## Интерфейс · иллюстрации версии 0.5.1
