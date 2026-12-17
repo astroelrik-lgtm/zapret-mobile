@@ -12,7 +12,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** The proxy lives for the whole VPN session. Only new TLS flows see a changed route. */
 final class AutoPilot implements Closeable {
     private static final long FRESH=6*60*60*1000L;
-    private static final int PERIOD=180;
+    private static final int PERIOD=600;
+    private volatile String videoEdge;
+    private volatile boolean edgePending;
     private final ScheduledThreadPoolExecutor pool=new ScheduledThreadPoolExecutor(4);
     private final Set<Socket> sockets=ConcurrentHashMap.newKeySet();
     private final SharedPreferences memo;
@@ -59,9 +61,33 @@ final class AutoPilot implements Closeable {
         if(fixed<0&&selected!=0)return 0;
         for(int i=rows.size()-1;i>=0;i--){
             Row row=rows.get(i);
-            if(row.target.matches(name)&&forced(row)==0)return row.best;
+            if(row.target.matches(name)&&forced(row)==0){
+                if(row.target.media()&&videoEdge==null&&name.matches("rr?[0-9]{1,3}---sn-[a-z0-9-]+[.]googlevideo[.]com")){
+                    videoEdge=name;
+                    try{pool.execute(this::checkEdge);}catch(RejectedExecutionException ignored){}
+                }
+                return row.best;
+            }
         }
         return 0;
+    }
+    // Keep only the first video edge for this network, in memory. Never collect URLs.
+    private synchronized void checkEdge(){
+        if(closed||videoEdge==null)return;
+        if(busy){edgePending=true;return;}
+        edgePending=false;
+        for(Row r:rows)if(r.target.media()){
+            int tag=epoch;
+            busy=true;
+            if(next!=null)next.cancel(false);
+            note="Проверка видеосервера";
+            pool.execute(()->{
+                try{inspect(r,tag,false);}
+                catch(IOException|RuntimeException e){if(tag==epoch)r.status="Ошибка проверки видеосервера";}
+                finally{finish(tag);}
+            });
+            break;
+        }
     }
     private String key(Row r){return networkKey+"."+r.target.host;}
     void start(){
@@ -72,18 +98,29 @@ final class AutoPilot implements Closeable {
     }
     private synchronized void lost(Network n){
         if(!closed&&n.equals(last)){
-            last=null;cancelRound();note="Нет сети";
+            last=null;videoEdge=null;edgePending=false;cancelRound();note="Нет сети";
             for(Row r:rows){r.success=false;r.status="Нет сети";r.best=0;}
         }
     }
     private synchronized void networkChanged(Network n){
         if(closed||n!=null&&n.equals(last))return;
-        last=n;
+        last=n;videoEdge=null;edgePending=false;
         cancelRound();
         NetworkCapabilities cap=n==null?null:network.getNetworkCapabilities(n);
         String type=cap==null?"other":cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)?"wifi":
             cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)?"mobile":"other";
-        networkKey=type+"."+Integer.toHexString(Objects.hash(config.text,config.sites,Profiles.ALL.length));
+        LinkProperties links=n==null?null:network.getLinkProperties(n);
+        // No location permission or SSID. Separate networks by their IP settings.
+        List<String> signature=new ArrayList<>();
+        if(links!=null){
+            for(RouteInfo route:links.getRoutes())if(route.isDefaultRoute()&&route.getGateway()!=null)
+                signature.add(route.getGateway().getHostAddress());
+            for(InetAddress dns:links.getDnsServers())signature.add(dns.getHostAddress());
+            for(LinkAddress addr:links.getLinkAddresses())if(addr.getAddress() instanceof Inet4Address)
+                signature.add(addr.toString());
+        }
+        Collections.sort(signature);
+        networkKey=type+"."+Integer.toHexString(Objects.hash(signature,config.text,config.sites,Profiles.ALL.length));
         for(Row r:rows){
             r.results.clear();r.failures=0;r.success=false;
             int id=memo.getInt(key(r),0);
@@ -120,14 +157,15 @@ final class AutoPilot implements Closeable {
     private synchronized void finish(int tag){
         if(tag!=epoch||closed)return;
         busy=false;note="Проверка завершена";
+        if(edgePending){checkEdge();return;}
         next=pool.schedule(()->begin(tag,false),PERIOD,TimeUnit.SECONDS);
     }
-    private Probe.Result attempt(Row row,int id,byte[] ip,int tag) {
+    private Probe.Result attempt(Probe.Target target,int id,byte[] ip,int tag) {
         Socket socket=new Socket(java.net.Proxy.NO_PROXY);
         sockets.add(socket);
         try{
             if(closed||tag!=epoch)return new Probe.Result(-1,"Отменено");
-            return Probe.check(socket,port,secret,row.target,id,ip);
+            return Probe.check(socket,port,secret,target,id,ip);
         }finally{
             sockets.remove(socket);
             try{socket.close();}catch(IOException ignored){}
@@ -135,7 +173,10 @@ final class AutoPilot implements Closeable {
     }
     private void inspect(Row row,int tag,boolean full)throws IOException {
         if(epoch!=tag||closed)return;
-        List<byte[]> ips=Probe.resolve(row.target.host);
+        String edge=videoEdge;
+        Probe.Target target=row.target.media()&&edge!=null
+            ?new Probe.Target(row.target.label,edge,"/","googlevideo.com"):row.target;
+        List<byte[]> ips=Probe.resolve(target.host);
         int fixed=forced(row),prior=row.best;
         long age=System.currentTimeMillis()-memo.getLong(key(row)+".at",0);
         boolean fresh=prior>0&&age>=0&&age<FRESH;
@@ -144,29 +185,30 @@ final class AutoPilot implements Closeable {
         if(prior>0)order.add(prior);
         if(fixed>0)order.add(fixed);
         if(fixed==0||full){
-            for(int i=40;i<Profiles.ALL.length;i++)order.add(i);
-            order.add(Profiles.DIRECT);order.add(8);order.add(15);
-            for(int i=1;i<config.profiles.size();i++)order.add(i);
+            // The built-ins are ordered by reliability. Custom profiles follow.
+            for(int i=1;i<config.activeCount;i++)if(i!=Profiles.DIRECT||full)order.add(i);
         }
         int best=0,time=Integer.MAX_VALUE,tries=0,tcpFails=0;
         String error="Нет ответа";
         synchronized(this){if(tag!=epoch)return;if(scan)row.results.clear();}
         for(int id:order){
             if(closed||tag!=epoch)return;
-            Probe.Result res=attempt(row,id,ips.get(tcpFails%ips.size()),tag);
+            Probe.Result res=attempt(target,id,ips.get(tcpFails%ips.size()),tag);
             if(!res.ok()&&id==prior&&fresh&&fixed==0&&!full&&tag==epoch){
-                res=attempt(row,id,ips.get(ips.size()>1?1:0),tag);
-                if(!res.ok())scan=true;
+                res=attempt(target,id,ips.get(ips.size()>1?1:0),tag);
+                if(!res.ok()){
+                    synchronized(this){if(tag!=epoch||closed)return;scan=true;row.results.clear();row.success=false;}
+                }
             }
             synchronized(this){
                 if(tag!=epoch||closed)return;
                 row.results.put(id,res);tries++;
                 if(res.ok()){
                     tcpFails=0;
-                    if(res.ms<time){best=id;time=res.ms;}
+                    if(res.ms<time&&(id!=Profiles.DIRECT||fixed==id)){best=id;time=res.ms;}
                     // Start using a working option immediately while tests finish.
-                    if(fixed==0&&(prior==0||!row.success))row.best=best;
-                    if(fixed==0||id==fixed)row.success=true;
+                    if(fixed==0&&best>0&&!row.success)row.best=best;
+                    if(fixed==0&&best>0||id==fixed)row.success=true;
                 }else{
                     error=res.note;
                     if(res.note.startsWith("TCP"))tcpFails++;else tcpFails=0;
@@ -179,6 +221,22 @@ final class AutoPilot implements Closeable {
             if(fixed>0&&!full)break;
             if(tries<order.size())SystemClock.sleep(120);
         }
+        // Confirm the quickest candidate before caching it. Reuse an already
+        // working alternative if the apparent winner fails the repeat.
+        if(scan&&best>0&&fixed==0&&tag==epoch&&!closed){
+            Probe.Result confirm=attempt(target,best,ips.get(ips.size()>1?1:0),tag);
+            synchronized(this){
+                if(tag!=epoch||closed)return;
+                row.results.put(best,confirm.ok()
+                    ?new Probe.Result((time+confirm.ms)/2,confirm.note,confirm.tcp):confirm);
+                if(!confirm.ok())error=confirm.note;
+                time=Integer.MAX_VALUE;best=0;
+                for(int id:order){
+                    Probe.Result sample=row.results.get(id);
+                    if(id!=Profiles.DIRECT&&sample!=null&&sample.ok()&&sample.ms<time){best=id;time=sample.ms;}
+                }
+            }
+        }
         synchronized(this){
             if(tag!=epoch||closed)return;
             if(fixed>0){
@@ -188,11 +246,11 @@ final class AutoPilot implements Closeable {
             if(best==0){
                 row.success=false;row.failures++;
                 row.status=tcpFails>=3?"Нет TCP-соединения":error;
-                if(row.failures>=2){row.best=0;memo.edit().remove(key(row)).remove(key(row)+".at").apply();}
+                if(row.failures>=2||prior==0){row.best=0;memo.edit().remove(key(row)).remove(key(row)+".at").apply();}
                 return;
             }
             Probe.Result old=row.results.get(prior);
-            if(prior>0&&old!=null&&old.ok()&&old.ms<=time+Math.max(10,time/20))best=prior;
+            if(prior>0&&prior!=Profiles.DIRECT&&old!=null&&old.ok()&&old.ms<=time+Math.max(10,time/20))best=prior;
             row.best=best;row.failures=0;row.success=true;row.status=row.results.get(best).toString();
             if(scan)memo.edit().putInt(key(row),best).putLong(key(row)+".at",System.currentTimeMillis()).apply();
         }
@@ -208,7 +266,7 @@ final class AutoPilot implements Closeable {
     }
     String details(int i){
         Row row=rows.get(i);
-        StringBuilder text=new StringBuilder(row.target.host+"   •   "+row.status+"\n");
+        StringBuilder text=new StringBuilder((row.target.media()&&videoEdge!=null?videoEdge:row.target.host)+"   •   "+row.status+"\n");
         for(int k=1;k<config.profiles.size();k++){
             Probe.Result r=row.results.get(k);
             text.append("\n").append(k==row.best?"✓  ":"").append(config.profiles.get(k).name)
@@ -229,7 +287,7 @@ final class AutoPilot implements Closeable {
     }
     synchronized void stopCheck(){
         if(!busy||closed)return;
-        cancelRound();note="Проверка остановлена";
+        edgePending=false;cancelRound();note="Проверка остановлена";
         for(Row r:rows)r.status="Пауза";
         int tag=epoch;next=pool.schedule(()->begin(tag,false),PERIOD,TimeUnit.SECONDS);
     }

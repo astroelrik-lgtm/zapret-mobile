@@ -21,7 +21,8 @@ final class Profiles {
         return new Profiles(title+" · "+code, "Вариант для Android по мотивам general "
             +code+". Для TLS используются параметры "+flags, "-K t "+flags+" -A n");
     }
-    static final Profiles[] ALL = {
+    // Original IDs remain available only for importing named site rules and regression tests.
+    static final Profiles[] LEGACY = {
         new Profiles("Авто", "Проверяет доступность сервисов и выбирает стратегию для каждого отдельно.", AUTO),
         new Profiles("Резервный", "Другие точки разделения TCP, без обработки UDP.", "-H :googlevideo.com -d 13+s -s 16+s -d 30+s -s 33+s -A n -d 1+s -d 4+s -s 8+s"),
         new Profiles("Разделение TCP", "Две точки разделения для всех адресов. UDP без изменений.", TCP),
@@ -67,7 +68,13 @@ final class Profiles {
         new Profiles("Рывок","Разделение после двух байтов без ожидания.","-K t -J -s 2 -A n"),
         new Profiles("Луч","Одна запись TLS делится в начале без задержки TCP.","-K t -r 1 -A n")
     };
-    static final int DIRECT=14;
+    static final Profiles[] ALL={LEGACY[0],LEGACY[13],LEGACY[4],LEGACY[1],LEGACY[14]};
+    static final int DIRECT=ALL.length-1;
+    static int fromOldMode(int id){
+        if(id>=0&&id<LEGACY.length)
+            for(int i=0;i<ALL.length;i++)if(ALL[i]==LEGACY[id])return i;
+        return 0;
+    }
     static int valid(int index) { return index >= 0 && index < ALL.length ? index : 0; }
     static String[] bundle(List<Profiles> list,int selected,int port,String hosts) {
         List<String> a=new ArrayList<>(Arrays.asList("ciadpi","-i","127.0.0.1","-p",Integer.toString(port)));

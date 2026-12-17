@@ -91,14 +91,14 @@ public class Main extends Activity {
             detail.setText("Zapret проверит доступность сервисов и подберёт стратегию для каждого. Выбирать приложения не нужно.");
         }else {
             int n=SettingsPanel.read(prefs).find(prefs.getString("strategy",""));
-            select(n<0?Profiles.valid(prefs.getInt("mode",0)):n);
+            select(n<0?Profiles.fromOldMode(prefs.getInt("mode",0)):n);
         }
     }
     private void select(int n){
         Rules r=SettingsPanel.read(prefs);
         if(n<0||n>=r.profiles.size())n=0;
         Profiles p=r.profiles.get(n);
-        prefs.edit().putInt("mode",Profiles.valid(n)).putString("strategy",p.name).apply();
+        prefs.edit().putInt("mode",0).putString("strategy",p.name).apply();
         mode.setText(p.name+"    ⌄");
         detail.setText(p.description);
     }
@@ -128,7 +128,7 @@ public class Main extends Activity {
         TextView name=label("Zapret",32,Color.WHITE);
         name.setTypeface(Typeface.DEFAULT_BOLD);name.setPadding(dp(10),0,0,0);
         header.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-        TextView version=label("0.6.0",13,MINT);
+        TextView version=label("0.7.0",13,MINT);
         version.setPadding(dp(10),dp(5),dp(10),dp(5));version.setBackground(rounded(0xff1c3339,10));
         header.addView(version);
         status=line("",15,GRAY,18);
@@ -225,13 +225,14 @@ public class Main extends Activity {
         AutoPilot current=Tunnel.monitor;
         String s=current==null?"После включения Zapret проверит YouTube, Telegram, Discord и X через HTTPS.":current.summary();
         if(!s.contentEquals(report.getText()))report.setText(s);
-        status.setText(Tunnel.status);status.setTextColor(on?MINT:GRAY);
+        if(!Tunnel.status.contentEquals(status.getText()))status.setText(Tunnel.status);
+        status.setTextColor(on?MINT:GRAY);
         if(!Boolean.valueOf(on).equals(action.getTag())){
             action.setTag(on);action.setText(on?"Отключить":"Включить");
             action.setBackground(shape(on?0xffffad9f:MINT));
             for(View v:settings){v.setEnabled(!on);v.setAlpha(on&&!v.isSelected()?.6f:1f);}
         }
-        handler.postDelayed(this,300);
+        handler.postDelayed(this,current!=null&&current.isBusy()?500:1000);
     }};
     protected void onResume(){super.onResume();refresh.run();}
     protected void onPause(){handler.removeCallbacks(refresh);super.onPause();}

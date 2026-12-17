@@ -157,7 +157,7 @@ final class SettingsPanel {
         AutoPilot p=Tunnel.monitor;
         if(p==null||!Tunnel.active){notice("Сначала включите Zapret");return;}
         LinearLayout l=column();
-        line(l,"TCP — время подключения через прокси. HTTPS — весь запрос до ответа. Игровой пинг и голос проверяются отдельно.",Main.GRAY,14);
+        line(l,"TCP — время подключения через прокси. HTTPS — весь запрос до ответа. Для Telegram проверяется только сайт. У YouTube отдельно проверяются сайт, API и доступность видеосервера. Скорость видео, звонки и игровой пинг проверяйте в самих приложениях.",Main.GRAY,14);
         TextView status=line(l,"",Color.WHITE,14);
         TextView run=button(l,"Проверить все стратегии");
         run.setOnClickListener(v->{if(p.isBusy())p.stopCheck();else p.runAll();});

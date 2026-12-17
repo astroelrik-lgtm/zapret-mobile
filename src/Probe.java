@@ -14,6 +14,7 @@ final class Probe {
             this.label=label;this.host=host;this.path=path;
             this.domains=Arrays.asList(domains);
         }
+        boolean media(){return domains.contains("googlevideo.com") && host.endsWith(".googlevideo.com");}
         boolean matches(String name){
             for(String domain:domains)if(name.equals(domain)||name.endsWith("."+domain))return true;
             return false;
@@ -21,15 +22,21 @@ final class Probe {
         boolean accepts(int status){
             if(path.equals("/generate_204"))return status==204;
             if(path.contains("/gateway"))return status==200;
+            // A Google video edge has no content at /. This only measures reachability.
+            if(media() && status==404)return true;
+            // GET on this API root is deliberately rejected; a valid TLS reply is expected.
+            if(host.equals("youtubei.googleapis.com")&&status==405)return true;
             return status>=200&&status<400;
         }
     }
     static List<Target> targets(Rules rules){
         List<Target> items=new ArrayList<>(Arrays.asList(
-            new Target("YouTube","www.youtube.com","/generate_204","youtube.com","youtu.be","youtubei.googleapis.com","ytimg.com"),
-            new Target("Telegram","telegram.org","/","telegram.org","t.me","telegram.me"),
+            new Target("YouTube","www.youtube.com","/generate_204","youtube.com","youtu.be","ytimg.com"),
+            new Target("Telegram · сайт","telegram.org","/","telegram.org","t.me","telegram.me"),
             new Target("Discord","discord.com","/api/v10/gateway","discord.com","discordapp.com","discord.gg","discordapp.net"),
-            new Target("X","x.com","/","x.com","twitter.com","twimg.com")
+            new Target("X","x.com","/","x.com","twitter.com","twimg.com"),
+            new Target("YouTube · видеосервер","redirector.googlevideo.com","/","googlevideo.com"),
+            new Target("YouTube · API","youtubei.googleapis.com","/","youtubei.googleapis.com","youtube.googleapis.com")
         ));
         for(String host:rules.checks){
             boolean exists=false;
@@ -127,7 +134,7 @@ final class Probe {
                 tls.setSSLParameters(params);tls.startHandshake();
                 phase="HTTP";
                 tls.getOutputStream().write(("GET "+t.path+" HTTP/1.1\r\nHost: "+t.host+
-                    "\r\nUser-Agent: ZapretMobile/0.6\r\nConnection: close\r\n\r\n").getBytes("US-ASCII"));
+                    "\r\nUser-Agent: ZapretMobile/0.7\r\nConnection: close\r\n\r\n").getBytes("US-ASCII"));
                 byte[] b=new byte[12];new DataInputStream(tls.getInputStream()).readFully(b);
                 String line=new String(b,"US-ASCII");
                 if(!line.matches("HTTP/1\\.[01] [0-9]{3}"))throw new IOException();

@@ -13,9 +13,10 @@ final class Rules {
     final Map<String,Integer> hosts=new LinkedHashMap<>();
     final List<String> checks=new ArrayList<>();
     final String text,sites;
+    final int activeCount;
     Rules(String text,String sites){
         this.text=clean(text);this.sites=clean(sites);
-        parse(this.text,false);parse(this.sites,true);
+        parse(this.text,false);activeCount=profiles.size();parse(this.sites,true);
     }
     private static String clean(String s){
         if(s==null || s.length()>32768 || s.indexOf('\0')>=0)throw new IllegalArgumentException("Лимит поля — 32 768 символов");
@@ -108,6 +109,16 @@ final class Rules {
                 host.matches(".*\\.(local|internal|localhost|lan|home|invalid|test|arpa|onion)"))
             throw new IllegalArgumentException("Нужен домен без протокола, пути или порта");
         int id=skip?Profiles.DIRECT:(eq<0?0:find(v.substring(eq+1).trim()));
+        if(id<0){
+            String alias=v.substring(eq+1).trim();
+            for(Profiles item:Profiles.LEGACY){
+                String[] parts=item.name.split(" · ");
+                if(item.name.equalsIgnoreCase(alias)||parts[0].equalsIgnoreCase(alias)||
+                        parts.length>1&&parts[1].equalsIgnoreCase(alias)){
+                    id=profiles.size();profiles.add(item);break;
+                }
+            }
+        }
         if(id<0)throw new IllegalArgumentException("Профиль не найден");
         if(hosts.size()>=512||hosts.containsKey(host))throw new IllegalArgumentException("Повтор домена или больше 512 строк");
         hosts.put(host,id);

@@ -42,7 +42,7 @@ public class Smoke {
             if(worker.isAlive()) throw new AssertionError("stop " + i);
             System.out.println("OK " + i);
         }
-        if (unique.size()!=44) throw new AssertionError("profile count");
+        if (unique.size()!=Profiles.ALL.length) throw new AssertionError("profile count");
         Rules rules=new Rules("Custom = -s 7+s -d 11+s","example.org = Custom");
         byte[] key=UUID.randomUUID().toString().replace("-","").getBytes("US-ASCII");
         int fd=proxy.jniCreateSocketWithCommandLine(Profiles.bundle(rules.profiles,0,35899,args[0]),key);

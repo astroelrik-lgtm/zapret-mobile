@@ -50,7 +50,7 @@ public class Tunnel extends VpnService {
    }
    Rules rules=SettingsPanel.read(prefs);
    int mode=all?0:rules.find(prefs.getString("strategy",""));
-   if(mode<0)mode=Profiles.valid(prefs.getInt("mode",0));
+   if(mode<0)mode=Profiles.fromOldMode(prefs.getInt("mode",0));
    int port=20000+new java.security.SecureRandom().nextInt(30000);
    File hosts=new File(getFilesDir(),"hosts.txt");
    try(InputStream in=getAssets().open("hosts.txt")){
